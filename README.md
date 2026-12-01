@@ -1,15 +1,23 @@
 # 企业客户画像洞察
 
-[该 MCP 服务为客户画像提供企业身份核验、基础画像和专题数据查询。](https://www.handaas.com/) 服务只负责查数；名单、计划、进度、结果及报告由客户端 Skill 或任务系统管理。
+[企业客户画像洞察 MCP](https://www.handaas.com/) 提供企业身份核验、基础画像和多板块专题查询。服务只负责按产品取数；名单、计划、进度、结果与报告由客户端 Skill 或任务系统管理。
 
 ## 主要功能
 
 - 核验企业全称、统一社会信用代码，按关键词查找待复核候选
 - 查询工商照面、企业标签、企业指标、国标行业、产品标签和企业简介
-- 查询工厂、渠道、招投标、建筑、外贸、电商、知识产权、经营风险等 18 个专题
+- 覆盖工厂、渠道、招投标、建筑、外贸、餐饮、电商、知识产权、组织、规模用工、经营变化、上市、投资、推广、官网、法律风险和商标等专题
 - 按业务记录 ID 查询建筑项目合同与餐饮品牌门店分布
 
 共 **44 个工具对应 44 个数据产品**（基础、身份核验及补充类 7 项，专题 37 项）。每次调用查单个固定产品的一页，不自动翻页或重试，不接收整份客户名单，不保存计划、运行状态或查询结果。
+
+## 使用场景
+
+1. **存量客户画像**：核验名单主体、去重并补齐工商、规模、行业等基础字段。
+2. **专题补查**：按已确认范围查询工厂、渠道、招投标、外贸、知识产权、商标、法律风险等板块。
+3. **客群与相似度分析的前置取数**：为客户端 Skill 的逐企业务识别、相似度比较和客群建模提供单产品证据。
+4. **证据复核**：按工具返回的原始字段、零值和缺失状态核对结论，不把未返回当零。
+5. **多环境接入**：本地 STDIO、自建 Streamable HTTP，或经 TLS 反向代理的远程实例。
 
 ## 环境要求
 
@@ -28,7 +36,7 @@ git clone https://github.com/handaas/customer-cohort-profile-mcp-server.git
 cd customer-cohort-profile-mcp-server
 ```
 
-也可从 [Gitee 公开镜像](https://gitee.com/handaas/customer-cohort-profile-mcp-server) 克隆。已在 HandaaS 工作区时，直接进入已有的服务目录即可。
+也可从 [Gitee 镜像](https://gitee.com/handaas/customer-cohort-profile-mcp-server) 克隆（私有仓库，需授权访问）。已在 HandaaS 工作区时，直接进入已有的服务目录即可。
 
 ### 2. 创建虚拟环境&安装依赖
 
@@ -46,15 +54,17 @@ python -m pip install -r requirements.txt
 test -e .env || cp .env.example .env
 ```
 
-在 `.env` 中填写自己的旷湖对接器凭据：`INTEGRATOR_ID`、`SECRET_ID`、`SECRET_KEY`，并为对接器开通要查询的数据产品。STDIO 只需填写 [`.env.example`](.env.example) 中的这三项，可直接跳到 [STDIO 版安装部署](#stdio版安装部署)。
+在 `.env` 中填写自己的旷湖对接器凭据：`INTEGRATOR_ID`、`SECRET_ID`、`SECRET_KEY`，并为对接器开通要查询的数据产品。STDIO 只需填写 [`.env.example`](.env.example) 中的这三项，可直接跳到 [STDIO 版安装部署](#stdio-版安装部署)。
+
+注意：上述旷湖凭据需在 [HandaaS 平台](https://www.handaas.com/) 开通对应服务后获取；HTTP 访问令牌由部署方自行生成并保管。不要把凭据提交到仓库、URL、日志或共享客户端配置。
 
 旷湖凭据只从本项目的 `.env` 或进程环境读取，同名进程环境变量优先。启动和发现工具不访问旷湖；配置凭据后，实际调用查询工具才会请求上游，可能计费。缺少凭据时仍可发现工具，发起查询则会在访问上游前返回配置错误。
 
-升级时不会覆盖旧 `.env`。若旧配置或进程环境仍设置 `PORTRAIT_LIVE=0`，查询继续禁用；要恢复查询，删除该设置即可。`0` 和 `1` 之外的值会导致启动失败。
+未设置 `PORTRAIT_LIVE` 时默认允许真实查询；旧部署显式设置为 `0` 时保持禁用，删除该变量即可恢复。仅接受 `0`/`1`，其他值启动失败。升级不会覆盖旧 `.env`。
 
-### 4. streamable-http启动服务
+### 4. Streamable HTTP 启动服务
 
-使用 Streamable HTTP 时，还须在服务端 `.env` 或进程环境中配置 `CUSTOMER_COHORT_PROFILE_MCP_TOKEN`。使用至少 32 个可打印 ASCII 字符的随机专用令牌，再启动：
+使用 Streamable HTTP 时，还须在服务端 `.env` 或进程环境中配置 `CUSTOMER_COHORT_PROFILE_MCP_TOKEN`。使用至少 32 个可打印 ASCII 字符的随机专用令牌，只在服务端与客户端的私有配置中保存；客户端通过 `Authorization: Bearer` 传递，泄露后立即轮换。再启动：
 
 ```bash
 ./start_mcp_server.sh streamable-http
@@ -70,7 +80,7 @@ python server/mcp_server.py streamable-http
 
 通常无需修改 HTTP 监听设置。已有部署仍可用 `PORTRAIT_HTTP_HOST`、`PORTRAIT_HTTP_PORT` 覆盖默认地址和端口。反向代理按需用 `PORTRAIT_ALLOWED_HOSTS`、`PORTRAIT_ALLOWED_ORIGINS` 添加可信 Host（需要时带端口）或 Origin（含协议和端口），以英文逗号分隔，不使用通配符。
 
-### 5. Cursor / Cherry Studio MCP配置
+### 5. Cursor / Cherry Studio MCP 配置
 
 服务启动后，在客户端配置 Streamable HTTP 连接：
 
@@ -89,9 +99,9 @@ python server/mcp_server.py streamable-http
 
 将 `{service_token}` 换成本实例的 `CUSTOMER_COHORT_PROFILE_MCP_TOKEN`，令牌仅存于私有配置或客户端密钥设置。Cherry Studio 可选择「可流式传输的 HTTP」，填入相同 URL 和请求头。修改监听端口后，同步修改客户端 URL。
 
-## STDIO版安装部署
+## STDIO 版安装部署
 
-### 设置Cursor / Cherry Studio MCP配置
+### 设置 Cursor / Cherry Studio MCP 配置
 
 先按本地快速启动的第 1–3 步安装，再将以下两处 `{workdir}` 换成服务目录的绝对路径。STDIO 由客户端启动子进程，无需先跑 HTTP 服务或配置 HTTP 令牌：
 
@@ -108,11 +118,11 @@ python server/mcp_server.py streamable-http
 
 手动启动可用 `./start_mcp_server.sh stdio`。STDIO 的标准输出专供 MCP JSON-RPC，不用于打印日志或直接显示查询结果。配套 Skill 启动 STDIO 时指定 `--query-contract v1`；旧版不接受该参数，会在启动任务前退出。普通客户端可省略。
 
-## 使用官方Remote服务
+## Remote 与自建部署
 
-本文档未提供已核验的官方 Remote 地址。GitHub / Gitee 为源码仓库，不是 MCP 端点；不要复用其他服务的 Remote URL 或将平台通用 token 当成本实例令牌。
+目前没有已核验的官方 Remote 地址；GitHub / Gitee 是源码仓库，不是 MCP 端点。不要复用其他服务的 Remote URL，也不要把平台通用令牌当成本实例令牌。
 
-如需在其他机器接入自建实例，应通过可信 TLS 反向代理提供 HTTPS 地址，沿用 Streamable HTTP 配置和 Bearer 请求头。不同客户组织使用各自的实例和访问凭据，不在 URL、日志或共享客户端配置中暴露令牌。
+需要跨机器接入时，请通过可信 TLS 反向代理暴露自建 Streamable HTTP 实例，沿用 Bearer 鉴权。不同客户组织使用独立实例与凭据；令牌只放在客户端密钥设置，不写入 URL、日志或共享配置。
 
 ## 可用工具
 
@@ -173,8 +183,8 @@ python server/mcp_server.py streamable-http
 
 ## 使用注意事项
 
-- 每次调用查询工具最多向旷湖发起一次请求，可能扣费；翻页和重新提交都是新调用，服务不会自动重试。
-- `isError=true` 时查看脱敏的 `code/message`，不能当作零或空结果。常见错误：`invalid_argument`（参数不符）、`live_disabled`（旧设置显式禁用了查询）、`configuration_error`（服务配置问题）、`upstream_denied`（权限拒绝）、`upstream_unavailable`（未取得结果）、`upstream_rejected`（上游明确拒绝）。`billing_unknown` 表示超时、中断或结果格式异常造成的计费不确定，不自动重发。
+- 每次工具调用最多向旷湖发起一次请求，可能计费；翻页、重试和重新提交都是新调用，服务不会自动重试。
+- `isError=true` 时查看脱敏的 `code/message`，不能当作零或空结果。常见错误：`invalid_argument`（参数不符）、`live_disabled`（旧设置显式禁用了查询）、`configuration_error`（服务配置问题）、`upstream_denied`（权限拒绝）、`upstream_unavailable`（未取得结果）、`upstream_rejected`（上游明确拒绝）、`internal_error`（本地查询异常且结果未能确认）。`billing_unknown` 表示超时、中断或结果格式异常造成的计费不确定，不自动重发。
 - 当前快照和累计量不能替代历史期间。没有期间过滤的产品，只能按返回记录日期另行判断，不保证历史覆盖。
 - 客户端如需处理名单、确认范围、追踪任务、去重及交付报告，使用配套的 `customer-cohort-profile-skill`。旧版 7 个工作流工具已移除，服务不再使用旧账本、不迁移或续跑旧任务；保留旧数据库和归档，已保存报告仍可离线查看。请为新查询使用新批次，不用新批次绕过旧请求的未知计费状态。
 
@@ -191,6 +201,18 @@ python server/mcp_server.py streamable-http
 ### portrait_query_construction_contracts（查询指定建筑项目合同）
 
 > 用已核实项目的 `_id` 查第 1 页建筑业项目合同。区分签约日期和登记日期，不把一页当成全量。
+
+### portrait_query_factory_info（查询工厂信息）
+
+> 查这家企业是否有工厂档案、主要工艺和代工模式，只返回工具声明的字段。
+
+### portrait_query_enterprise_bids（查询招投标信息）
+
+> 查这家企业第一页中标/招标记录，区分角色与公告日期；公告不等于成交，项目金额不等于企业收入。
+
+### portrait_query_trademark_statistics（查询商标统计）
+
+> 查这家企业的商标类别和申请年度统计；数量不等于品牌价值或当前使用。
 
 ## 测试验证
 
