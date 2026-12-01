@@ -36,7 +36,7 @@ git clone https://github.com/handaas/customer-cohort-profile-mcp-server.git
 cd customer-cohort-profile-mcp-server
 ```
 
-也可从 [Gitee 镜像](https://gitee.com/handaas/customer-cohort-profile-mcp-server) 克隆（私有仓库，需授权访问）。已在 HandaaS 工作区时，直接进入已有的服务目录即可。
+也可从 [Gitee 公开镜像](https://gitee.com/handaas/customer-cohort-profile-mcp-server) 克隆。已在 HandaaS 工作区时，直接进入已有的服务目录即可。
 
 ### 2. 创建虚拟环境&安装依赖
 
