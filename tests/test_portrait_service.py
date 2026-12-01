@@ -102,18 +102,15 @@ class QueryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(body), {'data'})
         return body['data']
 
-    async def test_one_signed_post_for_all_46_fixed_product_tools(self):
+    async def test_one_signed_post_for_all_44_fixed_product_tools(self):
         tools = await self.app.list_tools()
-        self.assertEqual(len(tools), 46)
-        self.assertEqual(len({tool.name for tool in tools}), 46)
-        self.assertEqual(len({tool.meta['portrait_product_id'] for tool in tools}), 46)
+        self.assertEqual(len(tools), 44)
+        self.assertEqual(len({tool.name for tool in tools}), 44)
+        self.assertEqual(len({tool.meta['portrait_product_id'] for tool in tools}), 44)
         self.assertFalse(LEGACY_OPERATIONS & {tool.name for tool in tools})
         self.assertEqual(len({route['topic'] for route in ROUTES.values()} - {'identity', 'base', 'supplement'}), 18)
         self.assertEqual(self.provider.calls, [])
-        sample = {
-            'matchKeyword': NAME, 'platform': '天猫商城', 'shopId': 'offline-shop',
-            'statsMonth': '202505',
-        }
+        sample = {'matchKeyword': NAME}
         for tool in tools:
             with self.subTest(tool=tool.name):
                 pid = tool.meta['portrait_product_id']
@@ -150,12 +147,8 @@ class QueryTests(unittest.IsolatedAsyncioTestCase):
             ('enterprise_base', {'matchKeyword': NAME, 'headers': {'secret': 'offline'}}),
             ('enterprise_base', {'matchKeyword': NAME, 'SECRET_ID': 'offline'}),
             ('enterprise_base', {'roster': [NAME]}),
-            ('enterprise_estore_shops', {'matchKeyword': NAME, 'statsMonth': '2025-02'}),
-            ('enterprise_estore_shops', {'matchKeyword': NAME, 'statsMonth': '202513'}),
-            ('enterprise_estore_shops', {'matchKeyword': NAME, 'statsMonth': '999912'}),
             ('annual_reports', {'matchKeyword': NAME, 'arYear': '9999'}),
             ('annual_reports', {'matchKeyword': NAME, 'arYear': 2024}),
-            ('estore_monthly_sales', {'platform': '天猫商城', 'shopId': 'offline-shop'}),
         ):
             with self.subTest(slug=slug, args=args):
                 await self.call(slug, args, error='invalid_argument')
@@ -279,24 +272,13 @@ class QueryTests(unittest.IsolatedAsyncioTestCase):
         await self.call('restaurant_brand_locations', {'matchKeyword': restaurant['storeList'][0]['brandId']})
         self.assertEqual(self.provider.calls[-1], ('66f3d8c064bd2be52d68a159', {'matchKeyword': 'brand-X'}))
 
-        self.provider.reply = {'code': '10000', 'data': {'shopList': [
-            {'platform': '天猫商城', 'shopId': 'shop-X', 'statsMonth': '202504', 'contactInfo': 'hidden'},
-        ]}}
-        shops = await self.call('enterprise_estore_shops', {'matchKeyword': NAME, 'statsMonth': '202504'})
-        self.assertEqual(shops['shopList'], [{'platform': '天猫商城', 'shopId': 'shop-X', 'statsMonth': '202504'}])
-        raw = {'platform': '天猫商城', 'shopId': 'shop-X', 'shopSalesAmountSumMth': 0,
-               'shopSalesAmountSumMthYoy': '0.0000%'}
-        self.provider.reply = {'code': '10000', 'data': raw}
-        self.assertEqual(await self.call('estore_monthly_sales', shops['shopList'][0]), raw)
-        self.assertEqual(self.provider.calls[-1], ('684ad781d4819127431f9ff8', shops['shopList'][0]))
-        self.assertEqual(len(self.provider.calls), 6)
+        self.assertEqual(len(self.provider.calls), 4)
 
-    async def test_project_brand_shop_tools_explain_parent_keys(self):
+    async def test_project_brand_tools_explain_parent_keys(self):
         tools = {t.name: t for t in await self.app.list_tools()}
         for slug, parent, field, source in (
             ('construction_contracts', 'construction_projects', 'matchKeyword', 'resultList[]._id'),
             ('restaurant_brand_locations', 'restaurant_brands', 'matchKeyword', 'storeList[].brandId'),
-            ('estore_monthly_sales', 'enterprise_estore_shops', 'statsMonth', 'shopList[].statsMonth'),
         ):
             tool = tools['portrait_query_' + slug]
             self.assertIn('portrait_query_' + parent, tool.description)
@@ -394,7 +376,7 @@ mcp_server.main()
                     )
                     async with stdio_client(child) as streams, ClientSession(*streams) as client:
                         await client.initialize()
-                        self.assertEqual(len((await client.list_tools()).tools), 46)
+                        self.assertEqual(len((await client.list_tools()).tools), 44)
                         self.assertFalse(calls.exists(), 'discovery must not call the provider')
                         result = await client.call_tool('portrait_query_enterprise_base', {'matchKeyword': NAME})
                         if legacy:

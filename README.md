@@ -7,9 +7,9 @@
 - 核验企业全称、统一社会信用代码，按关键词查找待复核候选
 - 查询工商照面、企业标签、企业指标、国标行业、产品标签和企业简介
 - 查询工厂、渠道、招投标、建筑、外贸、电商、知识产权、经营风险等 18 个专题
-- 按业务记录 ID 查询建筑项目合同、餐饮品牌门店分布及店铺月销售
+- 按业务记录 ID 查询建筑项目合同与餐饮品牌门店分布
 
-共 **46 个工具对应 46 个数据产品**（基础、身份核验及补充类 7 项，专题 39 项）。每次调用查单个固定产品的一页，不自动翻页或重试，不接收整份客户名单，不保存计划、运行状态或查询结果。
+共 **44 个工具对应 44 个数据产品**（基础、身份核验及补充类 7 项，专题 37 项）。每次调用查单个固定产品的一页，不自动翻页或重试，不接收整份客户名单，不保存计划、运行状态或查询结果。
 
 ## 环境要求
 
@@ -121,7 +121,7 @@ python server/mcp_server.py streamable-http
 - 企业标识查询通常使用 `matchKeyword`；缺省 `keywordType` 时填企业全称。如果用企业 ID、注册号或统一社会信用代码，明确指定对应枚举（以工具为准）。关键词查询只返回候选，不接受 `keywordType`，不要自动认定第一条。上市主营构成另外支持 `reportStockCode`。
 - 分页工具支持 `pageIndex` / `pageSize`，页码从 1 开始。不要把一页认作全量，也不要把 `total` 当成已取得记录数。可选字段不使用时省略，不发 `null`。
 - 建筑合同使用建筑工程项目明细返回的 `data.resultList[]._id`；餐饮品牌门店统计用企业旗下餐饮品牌门店返回的 `data.storeList[].brandId`。两者都用 `matchKeyword`，不能传企业 ID 或产品 ID。
-- 企业店铺明细需要 `statsMonth`（`YYYYMM` 字符串）；店铺月销售的 `platform`、`shopId`、`statsMonth` 必须来自同一条店铺记录。工商年报和社保的 `arYear` 用四位年份字符串；不传时分别按来源已有年度、最新一年处理，不能补零。
+- 工商年报和社保的 `arYear` 用四位年份字符串；不传时分别按来源已有年度、最新一年处理，不能补零。
 - 成功返回 `{"data": {...}}`，优先读取 `structuredContent`，也可解析 `content[0].text`。结果只含已声明业务字段，保留上游数值、零和比例精度，不是原始网关信封。`{"data": {}}` 或明确空列表是已返回的空结果；未返回字段和真实零不同。
 
 | 工具 | 上游产品 | 分类 | 分页 |
@@ -146,8 +146,6 @@ python server/mcp_server.py streamable-http
 | `portrait_query_restaurant_brands` | 企业旗下餐饮品牌门店 | 餐饮 | — |
 | `portrait_query_restaurant_brand_locations` | 餐饮品牌门店统计 | 餐饮 | 每页最多 50 条 |
 | `portrait_query_enterprise_estore_overview` | 企业国内外网店概况 | 电商 | — |
-| `portrait_query_enterprise_estore_shops` | 企业店铺明细 | 电商 | — |
-| `portrait_query_estore_monthly_sales` | 店铺月销售情况 | 电商 | — |
 | `portrait_query_software_copyrights` | 软著明细 | 技术与资质 | 每页最多 50 条 |
 | `portrait_query_patent_statistics` | 专利统计 | 技术与资质 | — |
 | `portrait_query_industry_standards` | 行业标准信息 | 技术与资质 | 每页最多 50 条 |
@@ -194,10 +192,6 @@ python server/mcp_server.py streamable-http
 
 > 用已核实项目的 `_id` 查第 1 页建筑业项目合同。区分签约日期和登记日期，不把一页当成全量。
 
-### portrait_query_estore_monthly_sales（查询已核实店铺的某月销售）
-
-> 用店铺明细同一条记录里的平台、店铺 ID 和统计月份查月销售，保留来源单位和同比精度，不把店铺销售额当成企业总营收。
-
 ## 测试验证
 
 在项目目录运行：
@@ -207,4 +201,4 @@ python -m py_compile server/*.py
 python -m unittest discover -s tests -v
 ```
 
-离线测试使用合成参数与 MockTransport，检查 46 个产品各自的签名请求次数、输入约束、空值与未知错误、父子记录业务键、响应字段筛选和 STDIO / Streamable HTTP。测试不访问真实旷湖上游，不能证明线上订阅权限或计费。
+离线测试使用合成参数与 MockTransport，检查 44 个产品各自的签名请求次数、输入约束、空值与未知错误、父子记录业务键、响应字段筛选和 STDIO / Streamable HTTP。测试不访问真实旷湖上游，不能证明线上订阅权限或计费。
