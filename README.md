@@ -190,29 +190,96 @@ python server/mcp_server.py streamable-http
 
 ## 使用提问示例
 
-### portrait_query_enterprise_search（寻找待核验企业）
+以下示例参考配套 `customer-cohort-profile-skill` 解决的核心画像问题编写。**仅接入本 MCP、不安装 Skill** 时，可在 Cursor、Cherry Studio 等客户端直接粘贴 **3–10 家**存量客户名单（优先提供企业全称或统一社会信用代码）并套用下方提问，由大模型分步组合调用工具完成简版群体画像分析。
 
-> 用这个简称查第 1 页候选，每页最多 10 条。列出候选，不选第一条作为确权结果。
+- **控费与口径提醒**：每个工具单次调用查 1 家企业的 1 个产品或 1 页（可能计费），建议先查基础画像再按需补专题，分页工具默认只查第 1 页且不自动翻页；遇到简称或重名先列候选确认，不默认选第一条。
+- **大名单升级路径**：若需处理数十至上百家 Excel/CSV 名单、使用离线确认单与防重复查询账本、做多板块建模或交付离线 HTML/Excel/PDF 报告，请使用配套 `customer-cohort-profile-skill`。
 
-### portrait_query_enterprise_base（核验企业登记信息）
+### 简版群体画像分析（仅用本 MCP 即可执行）
 
-> 按我提供的统一社会信用代码核验这家企业的名称、登记行业和成立日期，只查工商照面。
+#### 1. 存量客户基础群体画像（名单核验去重 + 行业/规模/地域/资质交叉）
 
-### portrait_query_construction_contracts（查询指定建筑项目合同）
+- **参考工具组合**：`portrait_query_enterprise_search`（仅简称/重名）→ `portrait_query_enterprise_base`、`portrait_query_enterprise_metrics`、`portrait_query_enterprise_tags`（行业字段缺失时按需补 `portrait_query_enterprise_industry`）
 
-> 用已核实项目的 `_id` 查第 1 页建筑业项目合同。区分签约日期和登记日期，不把一页当成全量。
+> 这是我们的 6 家存量客户名单：【粘贴企业全称或统一社会信用代码；若含简称请标出】。请仅使用本 MCP 为我做一版简版基础群体画像：
+> 1. 先检查重复行；若名单里有简称或可能重名企业，先调用 `portrait_query_enterprise_search`（每页最多 10 条）列出候选等我确认，不要默认选第一条；
+> 2. 对已确认的独立企业，逐家查询工商照面、企业指标和企业标签，不要扩展查其他专题；
+> 3. 按独立企业去重汇总：国标行业分布、注册省市分布、大中小微四档规模（以 `enterpriseSize` 为准）、成立年限、高企/专精特新/规上标记及反复出现的业务标签，并给出“行业 × 规模”和“城市 × 行业”的真实交叉统计；
+> 4. 先给 3–5 条核心结论（含共性、反例与盲区），再附逐企对照表。每项写清“已确认家数 / 有记录家数 / 未知家数”，不把未返回当成 0，不把注册地写成实际经营地，也不推断购买意向或客户价值。
 
-### portrait_query_factory_info（查询工厂信息）
+#### 2. 结合我方业务的供需角色与工艺/渠道对照（制造工厂 vs 经销渠道）
 
-> 查这家企业是否有工厂档案、主要工艺和代工模式，只返回工具声明的字段。
+- **参考工具组合**：`portrait_query_enterprise_base`、`portrait_query_enterprise_tags`、`portrait_query_factory_info`、`portrait_query_factory_products`、`portrait_query_enterprise_channels`（按需补 `portrait_query_qualification_certificates`）
 
-### portrait_query_enterprise_bids（查询招投标信息）
+> 我们公司主要【填写自身产品或服务，例如：为制造企业供应改性塑料 / 提供工业视觉质检设备】。这是我们已合作的 5 家客户全称：【粘贴企业全称】。请结合我方业务做一版简版客户角色与经营模式画像：
+> 1. 逐家查询工商照面、企业标签、工厂信息、工厂产品统计和企业渠道信息（先不查其他专题）；
+> 2. 基于返回事实区分：哪些客户有自有工厂档案、具体工艺、代工模式或打样能力，哪些主要是经销/代理渠道或仅有销售标签；
+> 3. 围绕我方产品/服务，分别列出哪些客户属于“同类/直接相关经营环节”，哪些只是“外围相关环节”或“现有资料不足以判断”，并保留反例与对应来源字段；
+> 4. 输出“结论摘要 → 生产/渠道角色对照表 → 建议向客户核实的问题”。不要把经营范围泛词当主营，不要凭工厂档案或标签推断采购预算、产能利用率或成交概率。
 
-> 查这家企业第一页中标/招标记录，区分角色与公告日期；公告不等于成交，项目金额不等于企业收入。
+#### 3. 逐企业务识别、客户间业务相似度与经营模式归类
 
-### portrait_query_trademark_statistics（查询商标统计）
+- **参考工具组合**：`portrait_query_enterprise_base`、`portrait_query_enterprise_tags`、`portrait_query_enterprise_product_tags`、`portrait_query_enterprise_summary`（按需经确认后补 1 项经营实证，如 `portrait_query_factory_info`、`portrait_query_enterprise_channels`、`portrait_query_enterprise_bids`、`portrait_query_software_copyrights` 或 `portrait_query_trademark_details` 第 1 页）
 
-> 查这家企业的商标类别和申请年度统计；数量不等于品牌价值或当前使用。
+> 这是我们的 5 家存量客户全称：【粘贴企业全称】。我想看清它们实际做什么业务、彼此之间有多相似，请帮我做简版逐企业务识别与客群归类：
+> 1. 先逐家查工商照面、企业标签、企业产品标签和企业简介；若仅靠登记与标签信息不足，先列出需要为哪几家补查哪 1 项经营实证（如工厂、渠道、招投标或软著第 1 页），经我确认后再调用；
+> 2. 逐家提炼可追溯的具体产品、服务或应用场景（剔除通用登记泛词），并区分线索来自“工商登记/标签”还是“简介/经营实证”；
+> 3. 对比客户之间的共同业务项：标出存在多项业务重合的企业对（重点指出“跨登记行业但实际业务相近”的案例），以及“同登记行业但实际业务不同”的反例；
+> 4. 按观察到的经营特征尝试做简版业务模式归类（如生产制造、贸易流通、技术研发等）；若这批客户在体量和模式上高度同质，请直接说明同质性并只对比业务赛道差异，不要强行硬拆客群。
+
+#### 4. 企业实力、用工规模与多主体组织/空间布局画像（对公 / 企业服务 / 数字化 / 人力场景）
+
+- **参考工具组合**：`portrait_query_enterprise_metrics`、`portrait_query_enterprise_scale`、`portrait_query_parent_enterprise`、`portrait_query_enterprise_branches`（第 1 页）、`portrait_query_enterprise_investments`（第 1 页）、`portrait_query_office_statistics`；按需补 `portrait_query_annual_reports`、`portrait_query_social_insurance`、`portrait_query_recruitment_details`（第 1 页）、`portrait_query_office_details`（第 1 页，每页最多 10 条），以及上市/融资场景下的 `portrait_query_enterprise_operating_strength`、`portrait_query_enterprise_financing`、`portrait_query_listed_business_segments`（每页最多 10 条）
+
+> 请对这 5 家已确权客户【粘贴企业全称】做一版简版“经营体量、组织布局与用工空间”画像：
+> 1. 逐家查询企业指标、企业经营规模、所属总公司、分支机构（第 1 页）、对外投资（第 1 页）和办公地址统计；如需看最新年度用工或近期招聘岗位，再按需补查工商年报、社保信息（或指定 `arYear="2024"`）及招聘明细（第 1 页，不自动翻页）；
+> 2. 对比哪些是单点中小微企业，哪些具备多主体组织网络（有分支或对外投资）或跨城实际办公布局，并对照注册地与实际办公城市差异；
+> 3. 核对名单内企业之间是否存在直接总分关系或对外投资关联；
+> 4. 严格区分口径：四档规模、营收/人数区间、年报从业人数、单险种社保人数与招聘岗位条数分列展示，不混算为员工总数；分支与投资按累计快照解读，持股比例与金额保留接口原始精度与币种，不把总分或投资关联等同于集团统一采购。
+
+#### 5. 外贸出海、电商平台与线上触达画像（跨境物流 / 外贸服务 / 营销电商场景）
+
+- **参考工具组合**：`portrait_query_trade_export_trends`、`portrait_query_trade_destinations`（第 1 页）、`portrait_query_trade_details`（仅对有出口记录的企业查第 1 页）、`portrait_query_enterprise_estore_overview`、`portrait_query_enterprise_website`、`portrait_query_enterprise_domains`（第 1 页）、`portrait_query_enterprise_promotion`
+
+> 我们面向【跨境物流 / 外贸服务 / 线上营销服务】场景，请对这 5 家客户【粘贴企业全称】做一版简版“外贸出海与线上触达”画像：
+> 1. 外贸方向：先查外贸出口趋势和外贸订单地区（第 1 页），仅对有历史出口记录的企业补查外贸数据明细（第 1 页，看货品、HS 编码、买方、目的国与贸易术语）；
+> 2. 线上与电商方向：查询国内外网店概况、企业官网信息、域名信息（第 1 页）和推广情况；
+> 3. 按企业汇总对照：哪些有历史实际出口及主要目的市场/年度趋势，哪些在国内外电商平台有开店，哪些官网具备英文版、解决方案、客户案例或招商模块，以及有哪些推广渠道；
+> 4. 遵守口径边界：外贸明细无单笔金额，订单地区为累计聚合、不冒充单年出口额，出口趋势缺年不补零；关联域名不等于官网（看 `isHomePage`），英文站不等于实际出口；不从推广链接数反推广告花费、流量或销量，未返回不记为 0。
+
+#### 6. 招投标角色与公开供应链关系画像（项目制 B2B / 政企交付场景）
+
+- **参考工具组合**：`portrait_query_enterprise_bids`（第 1 页）、`portrait_query_enterprise_business_relations`
+
+> 请对这 5 家存量客户【粘贴企业全称】做一版简版招投标与公开合作关系画像：
+> 1. 逐家查询企业招投标信息（仅第 1 页，每页最多 50 条，不自动翻页）和企业经营关系图谱；
+> 2. 区分每家企业在公开标讯中的角色：哪些常作为“招标/采购方”发标，哪些常作为“中标/供应方”供货，分别归纳主要标的物、项目地区与公告日期范围；
+> 3. 核查这批客户之间是否存在共同采购方、共同供应商或直接招采交集，并同时标出接口 `total` 与第 1 页已取条数；
+> 4. 遵守口径边界：同一项目的多次公告不重复计为多个项目，公告不等于成交或回款，项目金额不等于企业收入，关系图谱与标讯可能同源不作双份独立证据，也不据此推断未来采购计划。
+
+#### 7. 技术研发、资质品牌与经营合规排查画像（高新制造 / 品牌服务 / 合作前置复核）
+
+- **参考工具组合**：按关注重点选查 `portrait_query_patent_statistics`、`portrait_query_qualification_certificates`（第 1 页）、`portrait_query_software_copyrights`（第 1 页）、`portrait_query_industry_standards`（第 1 页）、`portrait_query_trademark_overview` / `portrait_query_trademark_statistics` / `portrait_query_trademark_details`（第 1 页）、`portrait_query_enterprise_litigation`、`portrait_query_enterprise_operating_anomalies`
+
+> 请对这 5 家重点客户【粘贴企业全称】做一版简版“技术资质、商标品牌与经营合规”画像：
+> 1. 技术与资质：查专利统计和资质证书明细（第 1 页）；若偏软件或标准参与型企业，按需补查软著明细或行业标准信息（均只查第 1 页）；
+> 2. 商标品牌：查商标概况或商标统计（需核对具体商品/服务类别时再查商标明细第 1 页）；
+> 3. 经营合规：查法律诉讼风险概况和经营异常；
+> 4. 输出逐企对比表与合规提示：专利区分累计类型与年度申请趋势、不与软著或标准相加；商标数量不等于品牌价值或当前实际使用；法律诉讼七类记录各自独立展示，不合计为总案件数或信用评分；经营异常区分列入与已移出记录，空返回或查询失败不得写成“无风险”或 0 条。
+
+### 单步核验与父子链式取数
+
+#### `portrait_query_enterprise_search` → `portrait_query_enterprise_base`（简称消歧与主体确权）
+
+> 用“【企业简称】”调用 `portrait_query_enterprise_search` 查第 1 页候选（每页最多 10 条），列出候选名称、统一社会信用代码、地区与命中原因等我确认，不要自动选第一条；确认目标主体后再调用 `portrait_query_enterprise_base` 核验工商照面。
+
+#### `portrait_query_construction_projects` → `portrait_query_construction_contracts`（建筑项目与合同链式核查）
+
+> 先用企业全称调用 `portrait_query_construction_projects` 查这家企业第 1 页建筑工程项目明细，列出项目名称、类型、地区与 `_id`；再取已核实项目的 `_id` 作为 `matchKeyword`（不传 `keywordType`）调用 `portrait_query_construction_contracts` 查第 1 页合同记录。区分签约日期和登记日期，不把项目总投资写成企业收入，不把一页当成全量。
+
+#### `portrait_query_restaurant_brands` → `portrait_query_restaurant_brand_locations`（餐饮品牌与门店分布链式核查）
+
+> 先用企业全称调用 `portrait_query_restaurant_brands` 查旗下关联餐饮品牌与 `brandId`；再取目标品牌的 `brandId` 作为 `matchKeyword`（不传 `keywordType`）调用 `portrait_query_restaurant_brand_locations` 查第 1 页品牌城市/省份门店统计。按品牌去重统计，不把品牌总门店数直接等同于单一法人的自营门店数。
 
 ## 测试验证
 
