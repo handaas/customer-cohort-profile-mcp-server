@@ -153,10 +153,28 @@ def _data_dict(data: Any) -> dict[str, Any]:
         return {}
     if not isinstance(data, dict):
         raise Fault(
-            "billing_unknown",
-            "上游返回的数据结构不可用；是否计费待核，不得自动重发。",
+            "upstream_schema_error",
+            "上游已返回响应但数据结构非对象（非计费未知），未按空结果处理。",
         )
     return data
+
+
+def _is_gateway_failure_message(message: Any) -> bool:
+    """实测旷湖部分下游报错会返回 code=1 但 msgCN='查询失败: 400 Client Error...'，不得误判为空成功。"""
+    if not isinstance(message, str):
+        return False
+    return any(
+        token in message
+        for token in (
+            "查询失败",
+            "请求异常",
+            "参数错误",
+            "格式错误",
+            "Client Error",
+            "Server Error",
+            "BAD REQUEST",
+        )
+    )
 
 
 def _is_denied(message: Any) -> bool:
@@ -255,13 +273,13 @@ def call_api(
         payload = response.json()
     except Exception:
         raise Fault(
-            "billing_unknown",
-            "上游网关响应无法解析；是否计费待核，不得自动重发。",
+            "upstream_schema_error",
+            "上游已返回 HTTP 200 响应但无法解析为 JSON（非计费未知），未按空结果处理。",
         ) from None
     if not isinstance(payload, dict):
         raise Fault(
-            "billing_unknown",
-            "上游网关响应格式异常；是否计费待核，不得自动重发。",
+            "upstream_schema_error",
+            "上游已返回 HTTP 200 响应但信封非对象（非计费未知），未按空结果处理。",
         )
 
     code = payload.get("code")
@@ -271,16 +289,21 @@ def call_api(
     # 权限/订阅拒绝优先于状态码与“查询数据为空”，绝不把拒绝写成无记录。
     if _is_denied(message):
         raise Fault("upstream_denied", "上游网关拒绝访问；请检查产品订阅与凭据权限。")
+    if _is_gateway_failure_message(message):
+        raise Fault("upstream_rejected", "上游网关返回查询失败或参数错误，请检查查询参数。")
     if code_text in _SUCCESS_CODES:
         if "data" not in payload and message != _EMPTY_MESSAGE:
-            raise Fault("billing_unknown", "上游成功信封缺少数据字段；计费待核，不自动重发。")
+            raise Fault(
+                "upstream_schema_error",
+                "上游已返回成功信封但缺少 data 字段（非计费未知），未按空结果处理。",
+            )
         return _data_dict(payload.get("data"))
     if code_text == _EMPTY_CODE or (code_text is None and message == _EMPTY_MESSAGE):
         return {}
     if code_text is None:
         raise Fault(
-            "billing_unknown",
-            "上游网关未返回可识别的状态；是否计费待核，不得自动重发。",
+            "upstream_schema_error",
+            "上游已返回 HTTP 200 响应但缺少可识别的状态码（非计费未知），未按空结果处理。",
         )
     raise Fault("upstream_rejected", "上游网关拒绝了本次查询。")
 
@@ -342,7 +365,10 @@ _IDENTITY_FIELDS = {
 
 
 def _projection_error() -> Fault:
-    return Fault('billing_unknown', '上游业务数据结构无法验证；是否计费待核，不得自动重发。')
+    return Fault(
+        'upstream_schema_error',
+        '上游已返回响应但业务数据结构不符合契约（非计费未知），未按空结果处理。',
+    )
 
 
 def _projection_paths() -> dict[str, set[str]]:
@@ -380,17 +406,28 @@ def _scalar(value: Any) -> bool:
     return value is None or isinstance(value, (bool, str, int, float))
 
 
-def _include_shape(value: Any, tree: dict[str, Any], path: str, leaves: set[str]) -> Any:
+def _include_shape(
+    value: Any,
+    tree: dict[str, Any],
+    path: str,
+    leaves: set[str],
+    strict_paths: frozenset[str],
+) -> Any:
     if isinstance(value, dict):
         if not tree and path != '$':
             if value:
                 raise _projection_error()
             return {}
         projected = {
-            key: _include_shape(value[key], branch, key if path == '$' else f'{path}.{key}', leaves)
+            key: _include_shape(
+                value[key], branch, key if path == '$' else f'{path}.{key}', leaves, strict_paths
+            )
             for key, branch in tree.items() if key in value
         }
-        if value and not projected:
+        # Only fail when top-level or a record row itself yields zero whitelisted fields;
+        # optional nested sub-objects (e.g. catchReason matching only excluded privacy keys)
+        # project cleanly to {} without failing the whole query.
+        if value and not projected and path in strict_paths:
             raise _projection_error()
         return projected
 
@@ -398,7 +435,7 @@ def _include_shape(value: Any, tree: dict[str, Any], path: str, leaves: set[str]
         items = []
         for item in value:
             if isinstance(item, dict) and tree and item:
-                items.append(_include_shape(item, tree, path, leaves))
+                items.append(_include_shape(item, tree, path, leaves, strict_paths))
             elif _scalar(item) and path in leaves:
                 items.append(item)
             else:
@@ -421,13 +458,15 @@ def _is_count(value: Any) -> bool:
 def project_data(product_id: str, data: Any) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise _projection_error()
-    for path in ROUTES[product_id]['response']['record_paths']:
+    record_paths = ROUTES[product_id]['response']['record_paths']
+    for path in record_paths:
         if path == '$' or path not in data:
             continue
         rows = data[path]
         if not isinstance(rows, list) or any(not isinstance(row, dict) or not row for row in rows):
             raise _projection_error()
-    projected = _include_shape(data, _TREES[product_id], '$', _FIELDS_BY_PRODUCT[product_id])
+    strict_paths = frozenset({'$', *record_paths})
+    projected = _include_shape(data, _TREES[product_id], '$', _FIELDS_BY_PRODUCT[product_id], strict_paths)
     # 分页汇总可能返回整数、整数浮点数或数字字符串；保留原值，但不可把
     # 页结构损坏或缺失伪装为已查完且无记录。
     if 'total' in projected and not _is_count(projected['total']):
