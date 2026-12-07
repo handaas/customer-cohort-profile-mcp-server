@@ -25,6 +25,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
+import threading
+import time
 
 GATEWAY_BASE_URL = "https://console.handaas.com/api/v1/integrator/call_api"
 REQUEST_TIMEOUT_SECONDS = 30.0
@@ -219,6 +221,66 @@ def _raise_for_status(status: int) -> None:
     )
 
 
+DEFAULT_PRODUCT_QPS = 5.0
+
+
+def _resolve_product_qps(default: float = DEFAULT_PRODUCT_QPS) -> float:
+    raw = os.environ.get("HANDAAS_PRODUCT_QPS")
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        val = float(str(raw).strip())
+    except ValueError:
+        return default
+    if val != val or val == float("inf") or val == float("-inf"):
+        return default
+    return val
+
+
+_RATE_LIMIT_SLEEP = time.sleep
+
+
+class _ProductRateLimiter:
+    """相同 product_id 的单机频率限制器（默认 5 QPS，不同商品互不阻塞）。"""
+
+    def __init__(self, qps=None, sleep_fn=None):
+        self._fixed_qps = qps
+        self._sleep = sleep_fn or _RATE_LIMIT_SLEEP
+        self._lock = threading.Lock()
+        self._next_allowed = {}
+
+    def _qps(self) -> float:
+        return _resolve_product_qps() if self._fixed_qps is None else self._fixed_qps
+
+    def acquire(self, product_id: str) -> float:
+        qps = self._qps()
+        if qps <= 0 or not product_id:
+            return 0.0
+        interval = 1.0 / qps
+        with self._lock:
+            now = time.monotonic()
+            if len(self._next_allowed) > 1024:
+                self._next_allowed = {k: v for k, v in self._next_allowed.items() if v > now}
+            scheduled = self._next_allowed.get(product_id, now)
+            if scheduled < now:
+                scheduled = now
+            self._next_allowed[product_id] = scheduled + interval
+            wait = scheduled - now
+        if wait > 0:
+            self._sleep(wait)
+        return wait
+
+    def reset(self, product_id=None) -> None:
+        with self._lock:
+            if product_id is None:
+                self._next_allowed.clear()
+            else:
+                self._next_allowed.pop(product_id, None)
+
+
+_PRODUCT_RATE_LIMITER = _ProductRateLimiter()
+
+
 def call_api(
     product_id: str, params: dict[str, Any], client: httpx.Client, enabled: bool,
 ) -> dict[str, Any]:
@@ -248,6 +310,7 @@ def call_api(
     url = f"{GATEWAY_BASE_URL}/{quote(integrator_id, safe='')}"
 
     try:
+        _PRODUCT_RATE_LIMITER.acquire(product_id)
         response = client.post(url, data=form)
     except httpx.TimeoutException:
         raise Fault(
